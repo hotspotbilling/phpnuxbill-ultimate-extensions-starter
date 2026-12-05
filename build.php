@@ -238,7 +238,8 @@ function checkPlugin(string $path): int
     $todo = array_merge(array_keys($missing), $looksPublic);
     $undefinedDeclared = [];
     foreach ($routesInManifest as $fn => $_) {
-        if (!isset($defined[$fn])) {
+        // a path route ("fn/section") names the function it is under
+        if (!isset($defined[strtok($fn, '/')])) {
             $undefinedDeclared[] = $fn;
         }
     }
