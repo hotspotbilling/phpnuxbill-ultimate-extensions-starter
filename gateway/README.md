@@ -33,10 +33,16 @@ The billing system includes your file on demand and calls these functions (all p
 | `<slug>_get_status($trx, $user)` | customer returns / presses check | ask the provider, settle or fail the order, `r2()` back to `order/view/<id>` |
 | `<slug>_payment_notification()` | provider webhook `callback/<slug>` | verify the signature, settle the order, answer `OK` |
 
-`tbl_payment_gateway.status`: `1` unpaid, `2` paid, `3` failed or expired, `4` cancelled. Settle with
-`Package::rechargeUser($user['id'], $trx['routers'], $trx['plan_id'], $trx['gateway'], 'Channel name')` and then set
-`status = 2`, `paid_date`, `pg_paid_response`. **Make settling idempotent**: polling and the webhook can both fire, and the
-skeleton only recharges while `status != 2`.
+`tbl_payment_gateway.status`: `1` unpaid, `2` paid, `3` failed or expired, `4` cancelled. Settle like this (see `mygateway_mark_paid()`):
+
+```php
+if (!PaymentClaim::begin($trx['id'])) { return; }   // being credited by another request, or credited already
+$ok = Package::rechargeUser($user['id'], $trx['routers'], $trx['plan_id'], $trx['gateway'], 'Channel name', PaymentClaim::note($trx['id']));
+PaymentClaim::finish($trx['id'], $ok);              // marks it paid only when the customer was credited
+```
+
+then set `status = 2`, `paid_date`, `pg_paid_response`. Always pass the note: it names the order that was paid. Without it a webhook
+cannot say which of a customer's open orders the money is for, and a custom top-up is refused. When `$ok` is false, leave the order unpaid.
 
 ## What `mygateway.php` demonstrates
 

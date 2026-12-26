@@ -252,9 +252,16 @@ function mygateway_payment_notification()
 /** Activate the plan and close the transaction. Callers check "status != 2" first, so a repeat does nothing. */
 function mygateway_mark_paid($trx, $user, $providerResponse)
 {
-    // Package::rechargeUser($customerId, $router, $planId, $gateway, $channel) activates the plan, writes the invoice
-    // (tbl_transactions) and notifies the customer. It returns false when the device could not be reached.
-    if (!Package::rechargeUser($user['id'], $trx['routers'], $trx['plan_id'], $trx['gateway'], 'My Gateway')) {
+    // The webhook and the customer's return page can report the same payment at once: only one of them gets the claim.
+    if (!PaymentClaim::begin($trx['id'])) {
+        return; // being credited by the other one, or credited already
+    }
+    // Package::rechargeUser($customerId, $router, $planId, $gateway, $channel, $note) activates the plan, writes the invoice
+    // (tbl_transactions) and notifies the customer. It returns false when it was refused: the order must then stay unpaid.
+    // The note names this order: without it a webhook cannot say which of a customer's open orders was paid.
+    $credited = Package::rechargeUser($user['id'], $trx['routers'], $trx['plan_id'], $trx['gateway'], 'My Gateway', PaymentClaim::note($trx['id']));
+    PaymentClaim::finish($trx['id'], $credited);
+    if (!$credited) {
         r2(getUrl('order/view/' . $trx['id']), 'd', Lang::T('Failed to activate your Package, try again later.'));
     }
     $trx->pg_paid_response = json_encode($providerResponse);
